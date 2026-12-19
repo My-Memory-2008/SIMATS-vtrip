@@ -6,6 +6,35 @@
     <meta name="keywords" content="Admissions, SIMATS Admissions, Saveetha Admissions, SSE, SIMATS, Viana study">
     <title>SIMATS Viana Study Portal</title>
     <script src="https://google.com" async defer></script>
+    <script>
+  (function() {
+    const TARGET_DOMAIN = "https://admission.saveetha.com";
+    const PROXY_PREFIX = "/api/proxy?url=";
+
+    function rewriteUrl(url) {
+      if (typeof url === "string" && url.startsWith(TARGET_DOMAIN)) {
+        return PROXY_PREFIX + encodeURIComponent(url);
+      }
+      return url;
+    }
+
+    const origOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+      return origOpen.call(this, method, rewriteUrl(url), ...rest);
+    };
+
+    const origFetch = window.fetch;
+    window.fetch = function(input, init) {
+      if (typeof input === "string") {
+        input = rewriteUrl(input);
+      } else if (input instanceof Request && input.url.startsWith(TARGET_DOMAIN)) {
+        input = new Request(rewriteUrl(input.url), input);
+      }
+      return origFetch.call(this, input, init);
+    };
+  })();
+</script>
+
     <script type="module" crossorigin="" src="assets/index-CpzAwVnI.js"></script>
     <link rel="modulepreload" crossorigin="" href="assets/motion-rF5D8Kf7.js">
     <link rel="modulepreload" crossorigin="" href="assets/react-uAftAFi2.js">
