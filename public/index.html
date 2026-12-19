@@ -34,7 +34,18 @@
     };
   })();
 </script>
-
+<script>
+  // Force React to think we are authenticated BEFORE the app loads
+  window.__INITIAL_AUTH_STATE__ = {
+    user: { role: 'Student', id: 'bypass' },
+    busPass: { /* mock bus pass data if needed */ },
+    authReady: true
+  };
+  
+  // Also set localStorage tokens that the app checks
+  localStorage.setItem('auth_user_id', 'bypass');
+  localStorage.setItem('vstudy-impersonation', ''); 
+</script>
     <script type="module" crossorigin="" src="assets/index-CpzAwVnI.js"></script>
     <link rel="modulepreload" crossorigin="" href="assets/motion-rF5D8Kf7.js">
     <link rel="modulepreload" crossorigin="" href="assets/react-uAftAFi2.js">
