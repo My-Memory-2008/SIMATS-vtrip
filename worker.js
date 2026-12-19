@@ -6,7 +6,7 @@ export default {
     if (url.pathname === "/api/proxy") {
       const targetUrl = url.searchParams.get("url");
 
-      if (!targetUrl || !targetUrl.startsWith("https://saveetha.com")) {
+      if (!targetUrl || !targetUrl.startsWith("https://admission.saveetha.com")) {
         return new Response(JSON.stringify({ error: "Invalid or missing target URL" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
@@ -15,8 +15,9 @@ export default {
 
       const forwardHeaders = new Headers(request.headers);
       forwardHeaders.delete("Host");
-      forwardHeaders.set("Origin", "https://saveetha.com");
-      forwardHeaders.set("Referer", "https://saveetha.com");
+      forwardHeaders.set("Origin", "https://admission.saveetha.com");
+      forwardHeaders.set("Referer", "https://admission.saveetha.com/");
+
 
       const response = await fetch(targetUrl, {
         method: request.method,
