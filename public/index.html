@@ -301,6 +301,143 @@
     }
 })();
 </script>
+
+
+
+
+
+
+
+
+
+
+
+
+<!-- Full-Screen Verification Overlay Container -->
+<div id="full-screen-verify" style="display:none; position:fixed; inset:0; z-index:99999; background:#fff; overflow:hidden;">
+    <img src="assets/bus-verified.png" alt="Bus Verified" style="width:100%; height:100%; object-fit:cover; object-position:center;" />
+</div>
+
+<script>
+(function() {
+    // Load html5-qrcode library dynamically
+    function loadScannerLib() {
+        return new Promise((resolve, reject) => {
+            if (window.Html5Qrcode) return resolve();
+            const script = document.createElement('script');
+            script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Failed to load scanner'));
+            document.head.appendChild(script);
+        });
+    }
+
+    window.openFullScreenCamera = async function() {
+        try {
+            await loadScannerLib();
+            
+            // Create a temporary full-screen scanner container matching the original UI
+            const scannerContainer = document.createElement('div');
+            scannerContainer.id = 'temp-scanner-container';
+            Object.assign(scannerContainer.style, {
+                position: 'fixed', inset: '0', zIndex: '99998',
+                background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center'
+            });
+            
+            const readerDiv = document.createElement('div');
+            readerDiv.id = 'full-screen-reader';
+            Object.assign(readerDiv.style, { width: '100%', maxWidth: '500px', height: '60vh', position: 'relative' });
+            
+            // Add the exact shaded region overlay from the original code
+            const shadedRegion = document.createElement('div');
+            shadedRegion.id = 'qr-shaded-region';
+            Object.assign(shadedRegion.style, {
+                position: 'absolute', borderWidth: '30px 81.5px', borderStyle: 'solid',
+                borderColor: 'rgba(0, 0, 0, 0.48)', boxSizing: 'border-box', inset: '0px', pointerEvents: 'none'
+            });
+            
+            // Add the white corner markers
+            const corners = [
+                { top: '-5px', left: '0px', w: '40px', h: '5px' },
+                { top: '-5px', right: '0px', w: '40px', h: '5px' },
+                { bottom: '-5px', left: '0px', w: '40px', h: '5px' },
+                { bottom: '-5px', right: '0px', w: '40px', h: '5px' },
+                { top: '-5px', left: '-5px', w: '5px', h: '45px' },
+                { bottom: '-5px', left: '-5px', w: '5px', h: '45px' },
+                { top: '-5px', right: '-5px', w: '5px', h: '45px' },
+                { bottom: '-5px', right: '-5px', w: '5px', h: '45px' }
+            ];
+            
+            corners.forEach(pos => {
+                const div = document.createElement('div');
+                Object.assign(div.style, {
+                    position: 'absolute', backgroundColor: 'rgb(255, 255, 255)', ...pos
+                });
+                shadedRegion.appendChild(div);
+            });
+            
+            readerDiv.appendChild(shadedRegion);
+            scannerContainer.appendChild(readerDiv);
+            document.body.appendChild(scannerContainer);
+
+            const html5QrCode = new Html5Qrcode("full-screen-reader");
+            
+            await html5QrCode.start(
+                { facingMode: "environment" }, 
+                { fps: 10, qrbox: { width: 250, height: 250 } },
+                (decodedText) => {
+                    // SUCCESS: Show full-screen image WITHOUT close button
+                    html5QrCode.stop().then(() => {
+                        scannerContainer.remove();
+                        showFullScreenImage();
+                    });
+                },
+                () => {} // Ignore scan errors
+            );
+
+        } catch (err) {
+            console.error('Camera error:', err);
+            alert('Camera access failed. Please ensure HTTPS and permissions.');
+        }
+    };
+
+    function showFullScreenImage() {
+        // Hide the entire original app
+        const root = document.getElementById('root');
+        if (root) root.style.display = 'none';
+        
+        // Hide any other modals or overlays
+        document.querySelectorAll('[id*="modal"], [class*="modal"]').forEach(el => el.style.display = 'none');
+        
+        // Show our full-screen verification image
+        document.getElementById('full-screen-verify').style.display = 'block';
+        
+        // Prevent scrolling on body
+        document.body.style.overflow = 'hidden';
+    }
+
+    // Link to your static button
+    const attachListener = () => {
+        const btn = document.getElementById('open-camera-btn');
+        if (btn) {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openFullScreenCamera();
+            });
+            console.log('✅ Full-screen camera linked to button');
+        } else {
+            setTimeout(attachListener, 500);
+        }
+    };
+    
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attachListener);
+    } else {
+        attachListener();
+    }
+})();
+</script>
 </body></html>
 
 
