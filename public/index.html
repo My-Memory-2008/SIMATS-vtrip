@@ -133,11 +133,11 @@
 
 
 <!-- Bus Verification Overlay Container (Scanner) -->
-<div id="bus-verify-modal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); align-items:center; justify-content:center;">
+<!--<div id="bus-verify-modal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); align-items:center; justify-content:center;">
     <div class="bg-white/90 backdrop-blur-2xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.15)] rounded-xl vs-glass w-full max-w-md overflow-hidden rounded-2xl flex flex-col" style="max-height: min(90vh, 720px);">
         
         <!-- Header Section (Always Visible) -->
-        <div class="bg-white/40 backdrop-blur-sm border-b border-white/30 px-4 py-3 rounded-t-xl vs-glass flex items-center justify-between gap-2">
+<!--        <div class="bg-white/40 backdrop-blur-sm border-b border-white/30 px-4 py-3 rounded-t-xl vs-glass flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bus w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true"><path d="M8 6v6"></path><path d="M15 6v6"></path><path d="M2 12h19.6"></path><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"></path><circle cx="7" cy="18" r="2"></circle><path d="M9 18h5"></path><circle cx="16" cy="18" r="2"></circle></svg>
                 <div class="min-w-0">
@@ -151,10 +151,10 @@
         </div>
 
         <!-- SCANNER VIEW -->
-        <div id="scanner-view" class="p-4 overflow-auto flex-1 flex flex-col">
+<!--        <div id="scanner-view" class="p-4 overflow-auto flex-1 flex flex-col">
             <div id="bus-qr-reader" class="w-full overflow-hidden rounded-xl border bg-black/5 relative" style="aspect-ratio: 1/1; max-height: 400px;">
                 <!-- Shaded Region Overlay -->
-                <div id="qr-shaded-region" style="position: absolute; border-width: 30px 81.5px; border-style: solid; border-color: rgba(0, 0, 0, 0.48); box-sizing: border-box; inset: 0px; pointer-events: none;">
+<!--                <div id="qr-shaded-region" style="position: absolute; border-width: 30px 81.5px; border-style: solid; border-color: rgba(0, 0, 0, 0.48); box-sizing: border-box; inset: 0px; pointer-events: none;">
                     <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; top: -5px; left: 0px;"></div>
                     <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; top: -5px; right: 0px;"></div>
                     <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; bottom: -5px; left: 0px;"></div>
@@ -175,7 +175,7 @@
 </div>
 
 <!-- Full-Screen Success Overlay (Hidden by default) -->
-<div id="full-screen-success" style="display:none; position:fixed; inset:0; z-index:100000; background:#fff; overflow:hidden;">
+<!--<div id="full-screen-success" style="display:none; position:fixed; inset:0; z-index:100000; background:#fff; overflow:hidden;">
     <img src="bus-verified.png" alt="Bus Verified Successfully" style="width:100%; height:100%; object-fit:cover; object-position:center;" />
 </div>
 
@@ -282,6 +282,203 @@
         }
     };
     
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attachListener);
+    } else {
+        attachListener();
+    }
+})();
+</script>-->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      <!-- Bus Verification Overlay Container -->
+<div id="bus-verify-modal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); align-items:center; justify-content:center;">
+    <div class="bg-white/90 backdrop-blur-2xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.15)] rounded-xl vs-glass w-full max-w-md overflow-hidden rounded-2xl flex flex-col" style="max-height: min(90vh, 720px);">
+
+        <!-- Header -->
+        <div class="bg-white/40 backdrop-blur-sm border-b border-white/30 px-4 py-3 rounded-t-xl vs-glass flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bus w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true"><path d="M8 6v6"></path><path d="M15 6v6"></path><path d="M2 12h19.6"></path><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"></path><circle cx="7" cy="18" r="2"></circle><path d="M9 18h5"></path><circle cx="16" cy="18" r="2"></circle></svg>
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-gray-900">Scan to Verify Bus</h3>
+                    <p class="text-[11px] text-gray-500">Point the camera at the QR sticker on the bus.</p>
+                </div>
+            </div>
+            <button onclick="closeBusVerify()" class="text-gray-500 hover:text-red-500">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x w-4 h-4" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+            </button>
+        </div>
+
+        <!-- SCANNER VIEW -->
+        <div id="scanner-view" class="p-4 overflow-auto">
+            <div class="space-y-3">
+                <div id="bus-qr-reader" class="w-full overflow-hidden rounded-xl border bg-black/5" style="position: relative;">
+                    <div id="qr-shaded-region" style="position: absolute; border-width: 30px 81.5px; border-style: solid; border-color: rgba(0, 0, 0, 0.48); box-sizing: border-box; inset: 0px; pointer-events: none;">
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; top: -5px; left: 0px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; top: -5px; right: 0px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; bottom: -5px; left: 0px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 40px; height: 5px; bottom: -5px; right: 0px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 5px; height: 45px; top: -5px; left: -5px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 5px; height: 45px; bottom: -5px; left: -5px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 5px; height: 45px; top: -5px; right: -5px;"></div>
+                        <div style="position: absolute; background-color: rgb(255, 255, 255); width: 5px; height: 45px; bottom: -5px; right: -5px;"></div>
+                    </div>
+                </div>
+                <div class="inline-flex items-center gap-1.5 text-[11px] text-gray-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-camera w-3.5 h-3.5" aria-hidden="true"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"></path><circle cx="12" cy="13" r="3"></circle></svg>
+                    <span id="scanner-status">Scanning for the bus QR…</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- SUCCESS VIEW (Allowed to Travel) -->
+        <div id="success-view" style="display:none;" class="p-4 overflow-auto">
+            <div class="space-y-4">
+                <div class="rounded-xl border p-4 text-center border-emerald-300 bg-emerald-50 text-emerald-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check w-10 h-10 mx-auto" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
+                    <div class="mt-2 text-base font-extrabold tracking-wide">Allowed to Travel</div>
+                    <div class="mt-1 text-xs opacity-90">Pass verified for this bus. You are allowed to travel.</div>
+                </div>
+                <div class="bg-white/90 backdrop-blur-2xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.15)] rounded-xl vs-glass rounded-xl p-3 space-y-1.5 text-xs">
+                    <div class="flex items-center justify-between gap-3"><span class="text-gray-500">Bus</span><span id="detail-bus-id" class="font-semibold text-gray-900">TN87A1204</span></div>
+                    <div class="flex items-center justify-between gap-3"><span class="text-gray-500">Bus Route</span><span id="detail-bus-route" class="font-semibold text-right text-gray-900">14 - Thiruninravur</span></div>
+                    <div class="flex items-center justify-between gap-3"><span class="text-gray-500">Your Pass Route</span><span id="detail-pass-route" class="font-semibold text-right text-gray-900">14 - Thiruninravur</span></div>
+                </div>
+                <button type="button" onclick="scanAgain()" class="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors shadow-sm w-full justify-center text-sm font-semibold inline-flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw w-4 h-4" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
+                    Scan Again
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    let html5QrCode = null;
+    const modal = document.getElementById('bus-verify-modal');
+    const scannerView = document.getElementById('scanner-view');
+    const successView = document.getElementById('success-view');
+    const statusEl = document.getElementById('scanner-status');
+
+    function loadScannerLib() {
+        return new Promise((resolve, reject) => {
+            if (window.Html5Qrcode) return resolve();
+            const script = document.createElement('script');
+            script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Failed to load scanner library'));
+            document.head.appendChild(script);
+        });
+    }
+
+    window.openBusVerify = async function() {
+        try {
+            modal.style.display = 'flex';
+            scannerView.style.display = 'block';
+            successView.style.display = 'none';
+            statusEl.textContent = 'Loading scanner...';
+
+            await loadScannerLib();
+
+            if (html5QrCode) {
+                try { await html5QrCode.stop(); } catch(e){}
+                html5QrCode.clear();
+            }
+
+            html5QrCode = new Html5Qrcode("bus-qr-reader");
+
+            await html5QrCode.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+                (decodedText) => {
+                    statusEl.textContent = '✅ QR Code Detected!';
+                    html5QrCode.stop().then(() => {
+                        showSuccess(decodedText);
+                    }).catch(err => console.error(err));
+                },
+                () => {}
+            );
+
+            statusEl.textContent = 'Scanning for the bus QR…';
+        } catch (err) {
+            console.error('Camera Error:', err);
+            statusEl.textContent = '❌ Camera access denied or unavailable.';
+        }
+    };
+
+    function showSuccess(qrData) {
+        let busId = "TN87A1204";
+        let busRoute = "14 - Thiruninravur";
+        let passRoute = "14 - Thiruninravur";
+
+        try {
+            const data = JSON.parse(qrData);
+            if (data.busId) busId = data.busId;
+            if (data.route) busRoute = data.route;
+            if (data.passRoute) passRoute = data.passRoute;
+        } catch(e) {
+            if (qrData && qrData.length > 0) busId = qrData.substring(0, 20);
+        }
+
+        document.getElementById('detail-bus-id').textContent = busId;
+        document.getElementById('detail-bus-route').textContent = busRoute;
+        document.getElementById('detail-pass-route').textContent = passRoute;
+
+        scannerView.style.display = 'none';
+        successView.style.display = 'block';
+    }
+
+    window.closeBusVerify = async function() {
+        if (html5QrCode) {
+            try { await html5QrCode.stop(); } catch(e){}
+            html5QrCode.clear();
+            html5QrCode = null;
+        }
+        modal.style.display = 'none';
+    };
+
+    window.scanAgain = function() {
+        successView.style.display = 'none';
+        scannerView.style.display = 'block';
+        openBusVerify();
+    };
+
+    const attachListener = () => {
+        const btn = document.getElementById('open-camera-btn');
+        if (btn) {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openBusVerify();
+            });
+            console.log('✅ Bus verification linked to button');
+        } else {
+            setTimeout(attachListener, 500);
+        }
+    };
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', attachListener);
     } else {
