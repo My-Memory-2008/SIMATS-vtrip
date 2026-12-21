@@ -375,7 +375,10 @@
 </div>
 
 
-<script>
+
+
+
+      <script>
 (function() {
     let html5QrCode = null;
     const modal = document.getElementById('bus-verify-modal');
@@ -426,14 +429,16 @@
         if (m) return `${m[1]}${m[2]}${m[3]}${m[4]}`;
 
         // 4) Any alphanumeric code that looks like a bus/vehicle ID (6-15 chars, no spaces)
+        //    But NOT if it looks like a UUID segment
         const codeMatch = raw.match(/\b([A-Z0-9]{6,15})\b/);
-        if (codeMatch && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(codeMatch[1])) {
+        if (codeMatch && !/^[0-9a-f]{8,}$/i.test(codeMatch[1])) {
             return codeMatch[1];
         }
 
-        // 5) UUID / internal ID → extract last segment for cleaner display
-        const uuidMatch = raw.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-([0-9a-f]{12})/i);
-        if (uuidMatch) return uuidMatch[1].toUpperCase();
+        // 5) UUID / internal ID → return null (triggers fallback)
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) {
+            return null;
+        }
 
         // 6) Fallback: first meaningful line of the QR text
         const firstLine = raw.split(/[\n\r]+/).find(line => line.trim().length > 0);
@@ -442,6 +447,7 @@
 
     function showSuccess(qrData) {
         // Extract bus number dynamically from whatever the QR contains
+        // Falls back to "Unknown Bus" if QR only has a UUID or no plate
         const FALLBACK_BUS = "Unknown Bus";
         const busId = extractBusNumber(qrData) || FALLBACK_BUS;
 
@@ -534,6 +540,9 @@
     }
 })();
 </script>
+
+
+
       
       
 
