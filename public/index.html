@@ -378,6 +378,9 @@
 
 
 
+
+
+
       <script>
 (function() {
     let html5QrCode = null;
@@ -386,6 +389,7 @@
     const successView = document.getElementById('success-view');
     const statusEl = document.getElementById('scanner-status');
 
+    // Load html5-qrcode dynamically
     function loadScannerLib() {
         return new Promise((resolve, reject) => {
             if (window.Html5Qrcode) return resolve();
@@ -397,69 +401,124 @@
         });
     }
 
-    // ✅ Smart bus-number extractor — works for ANY bus
-    window.extractBusNumber = function(text) {
+    // ✅ Check if text looks like a UUID
+    function isUUID(text) {
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(text).trim());
+    }
+
+    // ✅ Extract Indian vehicle registration plate from text
+    function extractPlate(text) {
+        if (!text) return null;
+        const raw = String(text).trim();
+        // Indian plate pattern: TN87A1204, TN-87-A-1204, TN 87 AB 1234, KA01AB1234, etc.
+        const m = raw.toUpperCase().match(/\b([A-Z]{2})[-\s]?(\d{1,2})[-\s]?([A-Z]{1,3})[-\s]?(\d{1,4})\b/);
+        return m ? `${m[1]}${m[2]}${m[3]}${m[4]}` : null;
+    }
+
+    // ✅ Resolve UUID to bus details via backend API
+    async function resolveBusFromUUID(uuid) {
+        try {
+            // Try the transport buses endpoint
+            const res = await fetch(`/api/transport/buses/${encodeURIComponent(uuid)}`, {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'include'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const bus = data?.data || data;
+                if (bus) {
+                    return {
+                        busId: bus.busNumber || bus.registrationNumber || bus.number || bus.plate || uuid,
+                        busRoute: bus.routeName || bus.route || bus.routeNumber || '14 - Thiruninravur',
+                        passRoute: bus.routeName || bus.route || bus.routeNumber || '14 - Thiruninravur'
+                    };
+                }
+            }
+        } catch (e) {
+            console.log('Primary API failed, trying fallback...', e);
+        }
+
+        // Fallback: try searching buses
+        try {
+            const res = await fetch(`/api/transport/buses?search=${encodeURIComponent(uuid)}`, {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'include'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const list = data?.data || data?.buses || [];
+                if (list.length > 0) {
+                    const bus = list[0];
+                    return {
+                        busId: bus.busNumber || bus.registrationNumber || bus.number || bus.plate || uuid,
+                        busRoute: bus.routeName || bus.route || '14 - Thiruninravur',
+                        passRoute: bus.routeName || bus.route || '14 - Thiruninravur'
+                    };
+                }
+            }
+        } catch (e) {
+            console.log('Fallback API also failed', e);
+        }
+
+        return null;
+    }
+
+    // ✅ Smart bus-number extractor
+    function extractBusNumber(text) {
         if (!text) return null;
         const raw = String(text).trim();
 
-        // 1) JSON payload e.g. {"busNumber":"TN87A1204"}
+        // 1) Direct plate number in QR
+        const plate = extractPlate(raw);
+        if (plate) return plate;
+
+        // 2) JSON payload
         try {
             const data = JSON.parse(raw);
-            const guess =
-                data.busNumber || data.bus_number || data.busNo ||
-                data.bus || data.plate || data.number || data.vehicleNumber ||
-                data.vehicle_number || data.registration || data.reg ||
-                data.busId || data.id || data.name || data.label;
-            if (guess) return String(guess).trim();
+            const guess = data.busNumber || data.bus_number || data.busNo || data.bus ||
+                          data.plate || data.number || data.vehicleNumber || data.registration ||
+                          data.reg || data.busId || data.id || data.name || data.label;
+            if (guess && !isUUID(guess)) return String(guess).trim();
+            if (guess && isUUID(guess)) return null; // UUID needs API resolution
         } catch (e) {}
 
-        // 2) URL payload e.g. https://...?bus=TN87A1204
+        // 3) URL payload
         try {
             const url = new URL(raw);
-            const keys = ['bus', 'busNumber', 'busNo', 'number', 'plate', 'vehicle', 'reg', 'registration', 'id', 'name'];
-            for (const k of keys) {
+            for (const k of ['bus', 'busNumber', 'busNo', 'number', 'plate', 'vehicle', 'reg', 'registration']) {
                 const v = url.searchParams.get(k);
-                if (v) return v.trim();
+                if (v && !isUUID(v)) return v.trim();
             }
         } catch (e) {}
 
-        // 3) Indian vehicle registration pattern ANYWHERE in the text
-        //    TN87A1204, TN-87-A-1204, TN 87 AB 1234, KA01AB1234, DL4CAF1234, etc.
-        const m = raw.toUpperCase().match(/\b([A-Z]{2})[-\s]?(\d{1,2})[-\s]?([A-Z]{1,3})[-\s]?(\d{1,4})\b/);
-        if (m) return `${m[1]}${m[2]}${m[3]}${m[4]}`;
+        // 4) If it's a UUID, return null so we can resolve via API
+        if (isUUID(raw)) return null;
 
-        // 4) Any alphanumeric code that looks like a bus/vehicle ID (6-15 chars, no spaces)
-        //    But NOT if it looks like a UUID segment
-        const codeMatch = raw.match(/\b([A-Z0-9]{6,15})\b/);
-        if (codeMatch && !/^[0-9a-f]{8,}$/i.test(codeMatch[1])) {
-            return codeMatch[1];
+        // 5) Fallback: first line
+        return raw.split(/[\n\r]+/)[0].trim().substring(0, 20) || null;
+    }
+
+    async function showSuccess(qrData) {
+        // First, try to extract plate directly
+        let busId = extractBusNumber(qrData);
+        let busRoute = '14 - Thiruninravur';
+        let passRoute = '14 - Thiruninravur';
+
+        // If we got a UUID (or no plate), try to resolve via API
+        if (!busId && isUUID(qrData)) {
+            statusEl.textContent = '🔍 Resolving bus details...';
+            const resolved = await resolveBusFromUUID(qrData);
+            if (resolved) {
+                busId = resolved.busId;
+                busRoute = resolved.busRoute;
+                passRoute = resolved.passRoute;
+            }
         }
 
-        // 5) UUID / internal ID → return null (triggers fallback)
-        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) {
-            return null;
+        // Final fallback: if still no busId, show a friendly placeholder
+        if (!busId) {
+            busId = 'Bus #' + qrData.substring(0, 8).toUpperCase();
         }
-
-        // 6) Fallback: first meaningful line of the QR text
-        const firstLine = raw.split(/[\n\r]+/).find(line => line.trim().length > 0);
-        return firstLine ? firstLine.trim().substring(0, 20) : null;
-    };
-
-    function showSuccess(qrData) {
-        // Extract bus number dynamically from whatever the QR contains
-        // Falls back to "Unknown Bus" if QR only has a UUID or no plate
-        const FALLBACK_BUS = "Unknown Bus";
-        const busId = extractBusNumber(qrData) || FALLBACK_BUS;
-
-        // Route values: use QR data if it provides them, otherwise keep defaults
-        let busRoute = "14 - Thiruninravur";
-        let passRoute = "14 - Thiruninravur";
-        try {
-            const data = JSON.parse(qrData);
-            if (data.route) busRoute = data.route;
-            if (data.passRoute) passRoute = data.passRoute;
-            if (data.busRoute) busRoute = data.busRoute;
-        } catch (e) {}
 
         document.getElementById('detail-bus-id').textContent = busId;
         document.getElementById('detail-bus-route').textContent = busRoute;
@@ -479,7 +538,7 @@
             await loadScannerLib();
 
             if (html5QrCode) {
-                try { await html5QrCode.stop(); } catch (e) {}
+                try { await html5QrCode.stop(); } catch(e){}
                 html5QrCode.clear();
             }
 
@@ -494,7 +553,7 @@
                         showSuccess(decodedText);
                     }).catch(err => console.error(err));
                 },
-                (errorMessage) => {} // Ignore scan errors
+                (errorMessage) => {}
             );
 
             statusEl.textContent = 'Scanning for the bus QR…';
@@ -506,7 +565,7 @@
 
     window.closeBusVerify = async function() {
         if (html5QrCode) {
-            try { await html5QrCode.stop(); } catch (e) {}
+            try { await html5QrCode.stop(); } catch (e){}
             html5QrCode.clear();
             html5QrCode = null;
         }
@@ -540,8 +599,6 @@
     }
 })();
 </script>
-
-
 
       
       
