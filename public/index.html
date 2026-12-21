@@ -373,7 +373,9 @@
         </div>
     </div>
 </div>
-<script>
+
+
+      <script>
 (function() {
     let html5QrCode = null;
     const modal = document.getElementById('bus-verify-modal');
@@ -393,9 +395,8 @@
         });
     }
 
-    // ✅ Smart bus-number extractor
-    // Handles: JSON, URLs, Indian plates (TN87A1204), key=value, and UUID fallback
-    function extractBusNumber(text) {
+    // ✅ Smart bus-number extractor (now exposed globally for debugging)
+    window.extractBusNumber = function(text) {
         if (!text) return null;
         const raw = String(text).trim();
 
@@ -437,7 +438,7 @@
         // 6) Fallback: first line of the QR text (only if it looks like a plate)
         const firstLine = raw.split(/[\n\r]+/)[0].trim();
         return firstLine || null;
-    }
+    };
 
     function showSuccess(qrData) {
         // Bus number = parsed from the QR itself (e.g. TN87A1204)
@@ -533,8 +534,6 @@
     }
 })();
 </script>
-
-
 
       
       
