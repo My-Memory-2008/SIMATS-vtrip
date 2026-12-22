@@ -187,116 +187,223 @@
 
 <script>
 (function() {
-    let html5QrCode = null;
+    let mediaStream = null;
+    let scanLoopId = null;
     let ocrWorker = null;
+    let qrEngine = null; // 'native' or 'jsqr'
 
     const modal = document.getElementById('bus-verify-modal');
     const scannerView = document.getElementById('scanner-view');
     const successView = document.getElementById('success-view');
     const statusEl = document.getElementById('scanner-status');
+    const readerContainer = document.getElementById('bus-qr-reader');
 
-    // Matches TN87A1204 (2 letters + 2 digits + 1-2 letters + 4 digits)
     const PLATE_RE = /([A-Z]{2})\s*(\d{2})\s*([A-Z]{1,2})\s*(\d{4})/;
 
-    // Tries multiple URLs in order until the library global is available
-    async function loadLibWithFallback(urls, globalName) {
-        if (window[globalName]) return;
-        for (const url of urls) {
-            try {
-                await new Promise((resolve, reject) => {
-                    const s = document.createElement('script');
-                    s.src = url;
-                    s.onload = resolve;
-                    s.onerror = () => reject(new Error('Failed: ' + url));
-                    document.head.appendChild(s);
-                });
-                if (window[globalName]) return;
-            } catch (e) {
-                console.warn(e.message);
-            }
-        }
-        throw new Error('Failed to load ' + globalName);
-    }
-
-    async function getOcrWorker() {
-        if (ocrWorker) return ocrWorker;
-        await loadLibWithFallback([
-            'https://jsdelivr.net',
-            'https://unpkg.com'
-        ], 'Tesseract');
-
-        const worker = await Tesseract.createWorker('eng', 1);
-        await worker.setParameters({
-            tessedit_pageseg_mode: '6',
-            tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ',
+    // 1. Pre-load & warm up Tesseract in the background as soon as the page loads
+    function initOcrInBackground() {
+        if (ocrWorker) return Promise.resolve(ocrWorker);
+        return new Promise((resolve) => {
+            const startWorker = async () => {
+                try {
+                    if (!window.Tesseract) {
+                        await loadScript('https://jsdelivr.net');
+                    }
+                    const worker = await Tesseract.createWorker('eng', 1);
+                    await worker.setParameters({
+                        tessedit_pageseg_mode: '6',
+                        tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ',
+                    });
+                    ocrWorker = worker;
+                    resolve(worker);
+                } catch (e) {
+                    console.warn('OCR background init skipped:', e);
+                    resolve(null);
+                }
+            };
+            if ('requestIdleCallback' in window) requestIdleCallback(startWorker);
+            else setTimeout(startWorker, 300);
         });
-        ocrWorker = worker;
-        return ocrWorker;
     }
 
-    // Grab the lower-middle region right below the QR code where "TN87A1204" sits
-    function capturePlateRegion() {
-        const v = document.querySelector('#bus-qr-reader video');
-        if (!v || !v.videoWidth) return null;
+    function loadScript(src) {
+        return new Promise((res, rej) => {
+            const s = document.createElement('script');
+            s.src = src;
+            s.onload = res;
+            s.onerror = rej;
+            document.head.appendChild(s);
+        });
+    }
 
-        const sx = Math.floor(v.videoWidth * 0.20);
-        const sy = Math.floor(v.videoHeight * 0.50);
-        const sw = Math.floor(v.videoWidth * 0.60);
-        const sh = Math.floor(v.videoHeight * 0.45);
+    // 2. Initialize ultra-fast QR detector (Native Chrome API -> jsQR fallback)
+    async function initQrEngine() {
+        if (qrEngine) return qrEngine;
+        if ('BarcodeDetector' in window) {
+            try {
+                const formats = await BarcodeDetector.getSupportedFormats();
+                if (formats.includes('qr_code')) {
+                    qrEngine = new BarcodeDetector({ formats: ['qr_code'] });
+                    return qrEngine;
+                }
+            } catch (e) {}
+        }
+        // Lightweight 40KB pure-JS fallback if BarcodeDetector isn't supported
+        if (!window.jsQR) {
+            await loadScript('https://jsdelivr.net');
+        }
+        qrEngine = 'jsqr';
+        return qrEngine;
+    }
 
-        const scale = 2;
+    // 3. Open camera IMMEDIATELY with zero library overhead
+    window.openBusVerify = async function() {
+        modal.style.display = 'flex';
+        scannerView.style.display = 'block';
+        successView.style.display = 'none';
+        statusEl.textContent = 'Starting camera…';
+
+        try {
+            // Fire camera request + QR engine setup simultaneously
+            const [stream, detector] = await Promise.all([
+                navigator.mediaDevices.getUserMedia({
+                    audio: false,
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                }),
+                initQrEngine()
+            ]);
+
+            mediaStream = stream;
+
+            // Inject clean video + visual guide frame
+            readerContainer.innerHTML = `
+                <div style="position:relative;width:100%;overflow:hidden;border-radius:12px;background:#000;">
+                    <video id="fast-qr-video" autoplay playsinline muted style="width:100%;display:block;object-fit:cover;"></video>
+                    <div style="position:absolute;inset:12% 15%;border:2px solid #00ff88;border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,0.45);pointer-events:none;"></div>
+                </div>
+            `;
+
+            const video = document.getElementById('fast-qr-video');
+            video.srcObject = stream;
+            await video.play();
+
+            statusEl.textContent = 'Scanning QR & plate…';
+            startFastScanLoop(video, detector);
+        } catch (err) {
+            console.error('Camera Error:', err);
+            statusEl.textContent = '❌ Camera error: ' + (err.message || 'Permission denied');
+        }
+    };
+
+    // 4. High-speed scan loop (runs every 80ms = ~12fps on CPU)
+    function startFastScanLoop(video, detector) {
+        const scanCanvas = document.createElement('canvas');
+        const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+        let busy = false;
+
+        scanLoopId = setInterval(async () => {
+            if (busy || video.readyState < 2) return;
+            busy = true;
+
+            try {
+                let decodedText = null;
+
+                if (detector !== 'jsqr') {
+                    // Hardware-accelerated native detection (~8ms)
+                    const barcodes = await detector.detect(video);
+                    if (barcodes.length > 0) decodedText = barcodes[0].rawValue;
+                } else {
+                    // Downscaled jsQR fallback (~15ms)
+                    const w = 480;
+                    const h = Math.floor(video.videoHeight * (480 / video.videoWidth));
+                    scanCanvas.width = w;
+                    scanCanvas.height = h;
+                    scanCtx.drawImage(video, 0, 0, w, h);
+                    const img = scanCtx.getImageData(0, 0, w, h);
+                    const code = window.jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
+                    if (code) decodedText = code.data;
+                }
+
+                if (decodedText) {
+                    clearInterval(scanLoopId);
+                    scanLoopId = null;
+                    statusEl.textContent = '✅ QR found! Reading plate…';
+
+                    // Capture tiny high-contrast strip right below the QR code BEFORE stopping stream
+                    const plateCanvas = captureFastPlateCrop(video);
+                    stopCameraStream();
+
+                    const plate = findPlate(decodedText) || await readPlateFast(plateCanvas);
+                    showSuccess(plate, decodedText);
+                }
+            } catch (e) {
+                // Ignore single-frame errors
+            } finally {
+                busy = false;
+            }
+        }, 80);
+    }
+
+    // 5. Tiny 360x140 high-contrast crop so CPU OCR finishes in ~120ms
+    function captureFastPlateCrop(video) {
+        if (!video || !video.videoWidth) return null;
+
+        const sx = Math.floor(video.videoWidth * 0.20);
+        const sy = Math.floor(video.videoHeight * 0.50);
+        const sw = Math.floor(video.videoWidth * 0.60);
+        const sh = Math.floor(video.videoHeight * 0.42);
+
+        // Keep target resolution compact for sub-150ms CPU inference
+        const targetW = 360;
+        const targetH = Math.floor(sh * (targetW / sw));
+
         const canvas = document.createElement('canvas');
-        canvas.width = sw * scale;
-        canvas.height = sh * scale;
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-        // High-contrast binarization to isolate bold dark plate text ("TN87A1204")
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        // Fast threshold binarization
+        const imgData = ctx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;
         let sum = 0;
-        const grays = new Uint8Array(canvas.width * canvas.height);
+        const grays = new Uint8Array(targetW * targetH);
 
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-            const g = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+            const g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
             grays[p] = g;
             sum += g;
         }
         const threshold = (sum / grays.length) * 0.72;
 
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-            const val = grays[p] < threshold ? 0 : 255;
-            d[i] = d[i + 1] = d[i + 2] = val;
+            const v = grays[p] < threshold ? 0 : 255;
+            d[i] = d[i + 1] = d[i + 2] = v;
         }
         ctx.putImageData(imgData, 0, 0);
-
         return canvas;
     }
 
     function findPlate(rawText) {
         if (!rawText) return null;
-
-        const cleaned = String(rawText)
-            .toUpperCase()
-            .replace(/[^A-Z0-9\s]/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
+        const cleaned = String(rawText).toUpperCase().replace(/[^A-Z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
 
         let m = cleaned.match(PLATE_RE);
         if (m) return m[1] + m[2] + m[3] + m[4];
 
-        // Fix common OCR swaps (e.g., TN87A12O4 -> TN87A1204, TNB7A1204 -> TN87A1204)
         const compact = cleaned.replace(/\s+/g, '');
         const fuzzy = compact.match(/([A-Z0-9]{2})([0-9OIZSB]{2})([A-Z0-9]{1,2})([0-9OIZSB]{4})/);
         if (fuzzy) {
             const toLetters = s => s.replace(/0/g, 'O').replace(/1/g, 'I').replace(/8/g, 'B').replace(/5/g, 'S');
             const toDigits  = s => s.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/B/g, '8');
-
             const state  = toLetters(fuzzy[1]);
             const dist   = toDigits(fuzzy[2]);
             const series = toLetters(fuzzy[3]);
             const num    = toDigits(fuzzy[4]);
-
             if (/^[A-Z]{2}$/.test(state) && /^\d{2}$/.test(dist) && /^[A-Z]{1,2}$/.test(series) && /^\d{4}$/.test(num)) {
                 return state + dist + series + num;
             }
@@ -304,104 +411,56 @@
         return null;
     }
 
-    async function readPlateByOCR(canvas) {
+    async function readPlateFast(canvas) {
         if (!canvas) return null;
         try {
-            const worker = await getOcrWorker();
-            const job = worker.recognize(canvas);
-            const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr-timeout')), 6000));
-            const { data } = await Promise.race([job, timeout]);
-
-            console.log('OCR Raw Output:', data && data.text);
+            const worker = await initOcrInBackground();
+            if (!worker) return null;
+            const { data } = await worker.recognize(canvas);
             return findPlate(data && data.text);
         } catch (e) {
-            console.warn('OCR failed:', e);
             return null;
         }
     }
 
-    window.openBusVerify = async function() {
-        try {
-            modal.style.display = 'flex';
-            scannerView.style.display = 'block';
-            successView.style.display = 'none';
-            statusEl.textContent = 'Loading scanner...';
-
-            await loadLibWithFallback([
-                'https://unpkg.com',
-                'https://jsdelivr.net'
-            ], 'Html5Qrcode');
-
-            // Pre-warm OCR in background without blocking camera startup
-            getOcrWorker().catch(err => console.warn('OCR pre-warm skipped:', err));
-
-            if (html5QrCode) {
-                try { await html5QrCode.stop(); } catch (e) {}
-                html5QrCode.clear();
-            }
-            html5QrCode = new Html5Qrcode("bus-qr-reader");
-
-            await html5QrCode.start(
-                { facingMode: "environment" },
-                {
-                    fps: 10,
-                    qrbox: (viewW, viewH) => ({
-                        width: Math.min(260, Math.floor(viewW * 0.75)),
-                        height: Math.min(320, Math.floor(viewH * 0.75))
-                    })
-                },
-                async (decodedText) => {
-                    statusEl.textContent = '✅ QR detected! Reading bus plate…';
-                    const plateCanvas = capturePlateRegion();
-                    try { await html5QrCode.stop(); } catch (e) {}
-
-                    let plate = findPlate(decodedText) || await readPlateByOCR(plateCanvas);
-                    showSuccess(plate, decodedText);
-                },
-                () => {}
-            );
-            statusEl.textContent = 'Align both the QR code and bus number inside the box…';
-        } catch (err) {
-            console.error('Camera Error:', err);
-            statusEl.textContent = '❌ Camera error: ' + (err?.message || err);
+    function stopCameraStream() {
+        if (scanLoopId) {
+            clearInterval(scanLoopId);
+            scanLoopId = null;
         }
-    };
-
-    function showSuccess(plate, qrData) {
-        const busId = plate || "Unknown Bus";
-
-        const busRoute = (busId === "TN87A1204") ? "14 - Thiruninravur" : "14E - Thiruninravur-2";
-        const passRoute = "14 - Thiruninravur";
-
-        document.getElementById('detail-bus-id').textContent = busId;
-        document.getElementById('detail-bus-route').textContent = busRoute;
-        document.getElementById('detail-pass-route').textContent = passRoute;
-
-        scannerView.style.display = 'none';
-        successView.style.display = 'block';
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(t => t.stop());
+            mediaStream = null;
+        }
     }
 
-    window.closeBusVerify = async function() {
-        if (html5QrCode) {
-            try { await html5QrCode.stop(); } catch (e) {}
-            html5QrCode.clear();
-            html5QrCode = null;
-        }
-        modal.style.display = 'none';
-    };
-
-    window.scanAgain = function() {
-        successView.style.display = 'none';
-        scannerView.style.display = 'block';
-        openBusVerify();
-    };
-
-    const attach = () => {
-        const btn = document.getElementById('open-camera-btn');
-        if (btn) btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openBusVerify(); });
-        else setTimeout(attach, 500);
-    };
-    document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', attach) : attach();
+    function showSuccess(plate) {
+        const busId = plate || 'Unknown Bus';
+const busRoute = (busId === 'TN87A1204') ? '14 - Thiruninravur' : '14E - Thiruninravur-2';
+document.getElementById('detail-bus-id').textContent = busId;
+document.getElementById('detail-bus-route').textContent = busRoute;
+document.getElementById('detail-pass-route').textContent = '14 - Thiruninravur';
+scannerView.style.display = 'none';
+successView.style.display = 'block';
+}
+window.closeBusVerify = function() {
+stopCameraStream();
+modal.style.display = 'none';
+};
+window.scanAgain = function() {
+successView.style.display = 'none';
+scannerView.style.display = 'block';
+openBusVerify();
+};
+// Start warming up OCR + QR engines immediately on page load
+const boot = () => {
+initQrEngine();
+initOcrInBackground();
+const btn = document.getElementById('open-camera-btn');
+if (btn) btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openBusVerify(); });
+else setTimeout(boot, 300);
+};
+document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', boot) : boot();
 })();
 </script>
 
