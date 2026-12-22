@@ -185,19 +185,18 @@
     </div>
 </div>
 
-
-      <script>
+<script>
 (function() {
     let html5QrCode = null;
-    let ocrWorker = null; // Pre-warmed worker for instant CPU OCR
+    let ocrWorker = null;
 
     const modal = document.getElementById('bus-verify-modal');
     const scannerView = document.getElementById('scanner-view');
     const successView = document.getElementById('success-view');
     const statusEl = document.getElementById('scanner-status');
 
-    // Matches Indian plates like TN 87 A 1204, TN87A1204, TN-01-AB-1234
-    const PLATE_RE = /([A-Z]{2})[-\s]?(\d{1,2})[-\s]?([A-Z]{1,3})[-\s]?(\d{3,4})/;
+    // Matches TN87A1204 (2 letters + 2 digits + 1-2 letters + 4 digits)
+    const PLATE_RE = /([A-Z]{2})\s*(\d{2})\s*([A-Z]{1,2})\s*(\d{4})/;
 
     function loadLib(url, globalName) {
         return new Promise((resolve, reject) => {
@@ -210,79 +209,85 @@
         });
     }
 
-    // Initialize & cache Tesseract v5 worker properly
     async function getOcrWorker() {
         if (ocrWorker) return ocrWorker;
-        await loadLib('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js', 'Tesseract');
-        // OEM = 1 (LSTM_ONLY) is required in Tesseract.js v5
+        await loadLib('https://jsdelivr.net', 'Tesseract');
         const worker = await Tesseract.createWorker('eng', 1);
         await worker.setParameters({
-            tessedit_pageseg_mode: '6', // SINGLE_BLOCK (handles 1-2 lines under QR reliably)
-            tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ- ',
+            tessedit_pageseg_mode: '6', // SINGLE_BLOCK: reads "TN87A1204" cleanly
+            tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ',
         });
         ocrWorker = worker;
         return ocrWorker;
     }
 
-    // Capture the center/bottom area where QR + plate sit, and boost contrast
-    function captureVideoFrame() {
+    // Grab the lower-middle region right below the QR code where "TN87A1204" sits
+    function capturePlateRegion() {
         const v = document.querySelector('#bus-qr-reader video');
         if (!v || !v.videoWidth) return null;
 
-        // Crop to the central 70% width and lower-middle 65% height (avoids cutting off plate)
-        const sx = Math.floor(v.videoWidth * 0.15);
-        const sy = Math.floor(v.videoHeight * 0.30);
-        const sw = Math.floor(v.videoWidth * 0.70);
-        const sh = Math.floor(v.videoHeight * 0.65);
+        // Crop middle 60% width and bottom 45% height (skips the giant QR box at top)
+        const sx = Math.floor(v.videoWidth * 0.20);
+        const sy = Math.floor(v.videoHeight * 0.50);
+        const sw = Math.floor(v.videoWidth * 0.60);
+        const sh = Math.floor(v.videoHeight * 0.45);
 
+        const scale = 2; // Upscale 2x so dark text on white sticker is super crisp
         const canvas = document.createElement('canvas');
-        canvas.width = sw;
-        canvas.height = sh;
+        canvas.width = sw * scale;
+        canvas.height = sh * scale;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
+        ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-        // High-contrast grayscale preprocessing for faster, cleaner OCR
-        const imgData = ctx.getImageData(0, 0, sw, sh);
+        // Adaptive binarization: isolates dark black text ("TN87A1204") from white background & blue subtext
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const d = imgData.data;
-        for (let i = 0; i < d.length; i += 4) {
-            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-            // Stretch contrast around midpoint
-            const contrasted = gray < 128 ? gray * 0.75 : Math.min(255, gray * 1.25);
-            d[i] = d[i + 1] = d[i + 2] = contrasted;
+        let sum = 0;
+        const grays = new Uint8Array(canvas.width * canvas.height);
+
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const g = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0;
+            grays[p] = g;
+            sum += g;
+        }
+        // Dark bold plate text is much darker than the surrounding white sticker & light-blue subtext
+        const threshold = (sum / grays.length) * 0.72;
+
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const val = grays[p] < threshold ? 0 : 255;
+            d[i] = d[i + 1] = d[i + 2] = val;
         }
         ctx.putImageData(imgData, 0, 0);
 
         return canvas;
     }
 
-    // Normalize common OCR letter/digit confusions before matching
     function findPlate(rawText) {
         if (!rawText) return null;
 
-        // Clean lines and remove non-alphanumeric noise
         const cleaned = String(rawText)
             .toUpperCase()
-            .replace(/[^A-Z0-9\s-]/g, '')
+            .replace(/[^A-Z0-9\s]/g, '')
             .replace(/\s+/g, ' ')
             .trim();
 
-        // Direct match first
+        // 1. Direct match
         let m = cleaned.match(PLATE_RE);
         if (m) return m[1] + m[2] + m[3] + m[4];
 
-        // Fallback: fix common OCR swaps (e.g., O->0 in number slots, 0->O in state code)
-        const tokens = cleaned.replace(/[-\s]/g, '');
-        const fuzzy = tokens.match(/([A-Z0-9]{2})(\d{1,2}|[OIZSB]{1,2})([A-Z0-9]{1,3})(\d{3,4}|[OIZSB]{3,4})/);
+        // 2. Fix common OCR swaps (e.g., TN87A12O4 -> TN87A1204, TNB7A1204 -> TN87A1204)
+        const compact = cleaned.replace(/\s+/g, '');
+        const fuzzy = compact.match(/([A-Z0-9]{2})([0-9OIZSB]{2})([A-Z0-9]{1,2})([0-9OIZSB]{4})/);
         if (fuzzy) {
             const toLetters = s => s.replace(/0/g, 'O').replace(/1/g, 'I').replace(/8/g, 'B').replace(/5/g, 'S');
             const toDigits  = s => s.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/B/g, '8');
 
-            const state = toLetters(fuzzy[1]);
-            const dist  = toDigits(fuzzy[2]);
+            const state  = toLetters(fuzzy[1]);
+            const dist   = toDigits(fuzzy[2]);
             const series = toLetters(fuzzy[3]);
-            const num   = toDigits(fuzzy[4]);
+            const num    = toDigits(fuzzy[4]);
 
-            if (/^[A-Z]{2}$/.test(state) && /^\d{1,2}$/.test(dist) && /^[A-Z]{1,3}$/.test(series) && /^\d{3,4}$/.test(num)) {
+            if (/^[A-Z]{2}$/.test(state) && /^\d{2}$/.test(dist) && /^[A-Z]{1,2}$/.test(series) && /^\d{4}$/.test(num)) {
                 return state + dist + series + num;
             }
         }
@@ -294,10 +299,10 @@
         try {
             const worker = await getOcrWorker();
             const job = worker.recognize(canvas);
-            const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr-timeout')), 5000));
+            const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr-timeout')), 6000));
             const { data } = await Promise.race([job, timeout]);
 
-            console.log('Raw OCR Text:', data?.text); // Helpful for debugging sticker text
+            console.log('OCR Raw Output:', data?.text);
             return findPlate(data && data.text);
         } catch (e) {
             console.warn('OCR failed:', e);
@@ -312,9 +317,8 @@
             successView.style.display = 'none';
             statusEl.textContent = 'Loading scanner...';
 
-            // Load QR library and pre-warm OCR worker in parallel
-            const [, ] = await Promise.all([
-                loadLib('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js', 'Html5Qrcode'),
+            await Promise.all([
+                loadLib('https://unpkg.com', 'Html5Qrcode'),
                 getOcrWorker().catch(() => null)
             ]);
 
@@ -326,19 +330,31 @@
 
             await html5QrCode.start(
                 { facingMode: "environment" },
-                { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+                {
+                    fps: 10,
+                    // Tall box keeps the QR in the top half and "TN87A1204" in the bottom half
+                    qrbox: (viewW, viewH) => ({
+                        width: Math.min(260, Math.floor(viewW * 0.75)),
+                        height: Math.min(320, Math.floor(viewH * 0.75))
+                    }),
+                    videoConstraints: {
+                        facingMode: "environment",
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                },
                 async (decodedText) => {
-                    statusEl.textContent = '✅ QR detected! Reading plate…';
-                    const frame = captureVideoFrame();
+                    statusEl.textContent = '✅ QR detected! Reading bus plate…';
+                    const plateCanvas = capturePlateRegion();
                     try { await html5QrCode.stop(); } catch (e) {}
 
-                    // 1) Check QR payload first  2) Run fast pre-warmed OCR on cropped frame
-                    let plate = findPlate(decodedText) || await readPlateByOCR(frame);
+                    // 1) Check if QR payload itself has the plate  2) Otherwise OCR the strip below the QR
+                    let plate = findPlate(decodedText) || await readPlateByOCR(plateCanvas);
                     showSuccess(plate, decodedText);
                 },
                 () => {}
             );
-            statusEl.textContent = 'Scanning for the bus QR…';
+            statusEl.textContent = 'Align both the QR code and bus number inside the box…';
         } catch (err) {
             console.error('Camera Error:', err);
             statusEl.textContent = '❌ Camera access denied or unavailable.';
