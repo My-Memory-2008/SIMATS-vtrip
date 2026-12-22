@@ -198,20 +198,33 @@
     // Matches TN87A1204 (2 letters + 2 digits + 1-2 letters + 4 digits)
     const PLATE_RE = /([A-Z]{2})\s*(\d{2})\s*([A-Z]{1,2})\s*(\d{4})/;
 
-    function loadLib(url, globalName) {
-        return new Promise((resolve, reject) => {
-            if (window[globalName]) return resolve();
-            const s = document.createElement('script');
-            s.src = url;
-            s.onload = resolve;
-            s.onerror = () => reject(new Error('Failed to load ' + globalName));
-            document.head.appendChild(s);
-        });
+    // Tries multiple URLs in order until the library global is available
+    async function loadLibWithFallback(urls, globalName) {
+        if (window[globalName]) return;
+        for (const url of urls) {
+            try {
+                await new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = url;
+                    s.onload = resolve;
+                    s.onerror = () => reject(new Error('Failed: ' + url));
+                    document.head.appendChild(s);
+                });
+                if (window[globalName]) return;
+            } catch (e) {
+                console.warn(e.message);
+            }
+        }
+        throw new Error('Failed to load ' + globalName);
     }
 
     async function getOcrWorker() {
         if (ocrWorker) return ocrWorker;
-        await loadLib('https://jsdelivr.net', 'Tesseract');
+        await loadLibWithFallback([
+            'https://jsdelivr.net',
+            'https://unpkg.com'
+        ], 'Tesseract');
+
         const worker = await Tesseract.createWorker('eng', 1);
         await worker.setParameters({
             tessedit_pageseg_mode: '6',
@@ -226,20 +239,19 @@
         const v = document.querySelector('#bus-qr-reader video');
         if (!v || !v.videoWidth) return null;
 
-        // Crop middle 60% width and bottom 45% height (skips the giant QR box at top)
         const sx = Math.floor(v.videoWidth * 0.20);
         const sy = Math.floor(v.videoHeight * 0.50);
         const sw = Math.floor(v.videoWidth * 0.60);
         const sh = Math.floor(v.videoHeight * 0.45);
 
-        const scale = 2; // Upscale 2x so dark text on white sticker is crisp
+        const scale = 2;
         const canvas = document.createElement('canvas');
         canvas.width = sw * scale;
         canvas.height = sh * scale;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-        // Adaptive binarization: isolates dark black text ("TN87A1204") from white background & blue subtext
+        // High-contrast binarization to isolate bold dark plate text ("TN87A1204")
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const d = imgData.data;
         let sum = 0;
@@ -270,11 +282,10 @@
             .replace(/\s+/g, ' ')
             .trim();
 
-        // 1. Direct match
         let m = cleaned.match(PLATE_RE);
         if (m) return m[1] + m[2] + m[3] + m[4];
 
-        // 2. Fix common OCR swaps (e.g., TN87A12O4 -> TN87A1204, TNB7A1204 -> TN87A1204)
+        // Fix common OCR swaps (e.g., TN87A12O4 -> TN87A1204, TNB7A1204 -> TN87A1204)
         const compact = cleaned.replace(/\s+/g, '');
         const fuzzy = compact.match(/([A-Z0-9]{2})([0-9OIZSB]{2})([A-Z0-9]{1,2})([0-9OIZSB]{4})/);
         if (fuzzy) {
@@ -316,8 +327,12 @@
             successView.style.display = 'none';
             statusEl.textContent = 'Loading scanner...';
 
-            // Full valid CDN URLs (skipped automatically if local scripts already loaded them)
-            await loadLib('https://unpkg.com', 'Html5Qrcode');
+            await loadLibWithFallback([
+                'https://unpkg.com',
+                'https://jsdelivr.net'
+            ], 'Html5Qrcode');
+
+            // Pre-warm OCR in background without blocking camera startup
             getOcrWorker().catch(err => console.warn('OCR pre-warm skipped:', err));
 
             if (html5QrCode) {
