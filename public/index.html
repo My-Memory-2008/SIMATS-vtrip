@@ -214,7 +214,7 @@
         await loadLib('https://jsdelivr.net', 'Tesseract');
         const worker = await Tesseract.createWorker('eng', 1);
         await worker.setParameters({
-            tessedit_pageseg_mode: '6', // SINGLE_BLOCK: reads "TN87A1204" cleanly
+            tessedit_pageseg_mode: '6',
             tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ',
         });
         ocrWorker = worker;
@@ -232,7 +232,7 @@
         const sw = Math.floor(v.videoWidth * 0.60);
         const sh = Math.floor(v.videoHeight * 0.45);
 
-        const scale = 2; // Upscale 2x so dark text on white sticker is super crisp
+        const scale = 2; // Upscale 2x so dark text on white sticker is crisp
         const canvas = document.createElement('canvas');
         canvas.width = sw * scale;
         canvas.height = sh * scale;
@@ -250,7 +250,6 @@
             grays[p] = g;
             sum += g;
         }
-        // Dark bold plate text is much darker than the surrounding white sticker & light-blue subtext
         const threshold = (sum / grays.length) * 0.72;
 
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
@@ -302,7 +301,7 @@
             const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr-timeout')), 6000));
             const { data } = await Promise.race([job, timeout]);
 
-            console.log('OCR Raw Output:', data?.text);
+            console.log('OCR Raw Output:', data && data.text);
             return findPlate(data && data.text);
         } catch (e) {
             console.warn('OCR failed:', e);
@@ -317,10 +316,9 @@
             successView.style.display = 'none';
             statusEl.textContent = 'Loading scanner...';
 
-            await Promise.all([
-                loadLib('https://unpkg.com', 'Html5Qrcode'),
-                getOcrWorker().catch(() => null)
-            ]);
+            // Full valid CDN URLs (skipped automatically if local scripts already loaded them)
+            await loadLib('https://unpkg.com', 'Html5Qrcode');
+            getOcrWorker().catch(err => console.warn('OCR pre-warm skipped:', err));
 
             if (html5QrCode) {
                 try { await html5QrCode.stop(); } catch (e) {}
@@ -332,23 +330,16 @@
                 { facingMode: "environment" },
                 {
                     fps: 10,
-                    // Tall box keeps the QR in the top half and "TN87A1204" in the bottom half
                     qrbox: (viewW, viewH) => ({
                         width: Math.min(260, Math.floor(viewW * 0.75)),
                         height: Math.min(320, Math.floor(viewH * 0.75))
-                    }),
-                    videoConstraints: {
-                        facingMode: "environment",
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
-                    }
+                    })
                 },
                 async (decodedText) => {
                     statusEl.textContent = '✅ QR detected! Reading bus plate…';
                     const plateCanvas = capturePlateRegion();
                     try { await html5QrCode.stop(); } catch (e) {}
 
-                    // 1) Check if QR payload itself has the plate  2) Otherwise OCR the strip below the QR
                     let plate = findPlate(decodedText) || await readPlateByOCR(plateCanvas);
                     showSuccess(plate, decodedText);
                 },
@@ -357,14 +348,13 @@
             statusEl.textContent = 'Align both the QR code and bus number inside the box…';
         } catch (err) {
             console.error('Camera Error:', err);
-            statusEl.textContent = '❌ Camera access denied or unavailable.';
+            statusEl.textContent = '❌ Camera error: ' + (err?.message || err);
         }
     };
 
     function showSuccess(plate, qrData) {
         const busId = plate || "Unknown Bus";
 
-        // Route rule: TN87A1204 → "14 - Thiruninravur", anything else → "14E - Thiruninravur-2"
         const busRoute = (busId === "TN87A1204") ? "14 - Thiruninravur" : "14E - Thiruninravur-2";
         const passRoute = "14 - Thiruninravur";
 
@@ -399,7 +389,6 @@
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', attach) : attach();
 })();
 </script>
-
 
 
 
