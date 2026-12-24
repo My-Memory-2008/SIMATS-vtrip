@@ -113,107 +113,214 @@
 
 
 
-
     (function() {
-      const REFRESH_SECONDS = 60;
-      const canvas = document.getElementById('myCanvas');
-      const ctx = canvas.getContext('2d');
-      const codeEl = document.getElementById('manual-code');
-      const timerEl = document.getElementById('refresh-timer');
+  const REFRESH_SECONDS = 60;
+  const canvas = document.getElementById('myCanvas');
+  const ctx = canvas.getContext('2d');
+  const codeEl = document.getElementById('manual-code');
+  const timerEl = document.getElementById('refresh-timer');
 
-      // Generate a random 6-digit code formatted as "XXX XXX"
-      function randomCode() {
-        const n = Math.floor(100000 + Math.random() * 900000);
-        const s = String(n);
-        return s.slice(0, 3) + ' ' + s.slice(3);
+  // ✅ Load qrcode-generator (real QR encoder) — auto-picks a high version for long data
+  function loadQrLib() {
+    return new Promise((resolve, reject) => {
+      if (window.qrcode) return resolve();
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Failed to load QR lib'));
+      document.head.appendChild(s);
+    });
+  }
+
+  // Random 6-digit code, formatted "XXX XXX"
+  function randomCode() {
+    const s = String(Math.floor(100000 + Math.random() * 900000));
+    return s.slice(0, 3) + ' ' + s.slice(3);
+  }
+
+  // Long random token → forces a dense, high-version QR (like the reference image)
+  function randomToken() {
+    const hex = '0123456789abcdef';
+    let out = '';
+    // ~700 chars of hex → lands around QR version 25–29 with level M
+    for (let i = 0; i < 700; i++) out += hex[(Math.random() * 16) | 0];
+    return out;
+  }
+
+  // Draw a real QR onto the canvas
+  function drawRealQr(text) {
+    const qr = window.qrcode(0, 'M'); // 0 = auto version, M = medium EC
+    qr.addData(text);
+    qr.make();
+
+    const count = qr.getModuleCount();   // e.g. 25–33 modules
+    const margin = 4;                    // standard quiet zone
+    const total = count + margin * 2;
+    const size = canvas.width;           // 296
+    const cell = size / total;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#000000';
+
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect(
+            Math.round((c + margin) * cell),
+            Math.round((r + margin) * cell),
+            Math.ceil(cell),
+            Math.ceil(cell)
+          );
+        }
       }
+    }
+  }
 
-      // Draw a QR-style pattern seeded by the code (looks like the real QR)
-      function drawQr(seedStr) {
-        const size = canvas.width;          // 296
-        const modules = 25;                 // grid resolution
-        const quiet = 2;                    // white border margin
-        const total = modules + quiet * 2;
-        const cell = size / total;
+  let seconds = REFRESH_SECONDS;
 
-        // White background
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, size, size);
-        ctx.fillStyle = '#000000';
+  async function refresh() {
+    const code = randomCode();
+    codeEl.textContent = code;
+    try {
+      await loadQrLib();
+      drawRealQr(randomToken());
+    } catch (e) {
+      console.warn('QR lib failed, drawing fallback', e);
+      // Fallback: simple pattern so the canvas is never blank
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000';
+      for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++)
+        if (Math.random() < 0.5) ctx.fillRect(i * 12, j * 12, 12, 12);
+    }
+    seconds = REFRESH_SECONDS;
+    timerEl.textContent = 'Refreshes in ' + seconds + 's';
+  }
 
-        // Seeded PRNG so the QR is deterministic per code
-        let seed = 2166136261;
-        for (let i = 0; i < seedStr.length; i++) {
-          seed ^= seedStr.charCodeAt(i);
-          seed = Math.imul(seed, 16777619) >>> 0;
-        }
-        const rand = () => {
-          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-          return seed / 4294967296;
-        };
+  refresh();
+  setInterval(() => {
+    seconds--;
+    if (seconds <= 0) { refresh(); return; }
+    timerEl.textContent = 'Refreshes in ' + seconds + 's';
+  }, 1000);
+})();
 
-        const px = (c) => Math.round((c + quiet) * cell);
-        const py = (r) => Math.round((r + quiet) * cell);
-        const dot = (c, r) => ctx.fillRect(px(c), py(r), Math.ceil(cell), Math.ceil(cell));
 
-        // 7x7 finder pattern (the squares in the corners)
-        function finder(row, col) {
-          for (let i = 0; i < 7; i++) {
-            for (let j = 0; j < 7; j++) {
-              const isBorder = i === 0 || i === 6 || j === 0 || j === 6;
-              const isCenter = i >= 2 && i <= 4 && j >= 2 && j <= 4;
-              if (isBorder || isCenter) dot(col + j, row + i);
-            }
-          }
-        }
 
-        // Skip the finder-pattern zones when scattering random modules
-        const isReserved = (r, c) =>
-          (r < 8 && c < 8) ||
-          (r < 8 && c >= modules - 8) ||
-          (r >= modules - 8 && c < 8);
 
-        // Random data modules
-        for (let r = 0; r < modules; r++) {
-          for (let c = 0; c < modules; c++) {
-            if (isReserved(r, c)) continue;
-            if (rand() < 0.5) dot(c, r);
-          }
-        }
 
-        // Timing patterns (dashed lines between finders, like real QRs)
-        for (let i = 8; i < modules - 8; i++) {
-          if (i % 2 === 0) { dot(i, 6); dot(6, i); }
-        }
+    
 
-        // Draw the three corner finder patterns
-        finder(0, 0);
-        finder(0, modules - 7);
-        finder(modules - 7, 0);
-      }
 
-      let seconds = REFRESH_SECONDS;
 
-      function refresh() {
-        const code = randomCode();
-        codeEl.textContent = code;
-        // Seed the QR with code + minute so it changes even if code repeats
-        drawQr(code + '-' + Math.floor(Date.now() / 60000));
-        seconds = REFRESH_SECONDS;
-        timerEl.textContent = 'Refreshes in ' + seconds + 's';
-      }
 
-      // Initial render + countdown loop
-      refresh();
-      setInterval(() => {
-        seconds--;
-        if (seconds <= 0) {
-          refresh();
-          return;
-        }
-        timerEl.textContent = 'Refreshes in ' + seconds + 's';
-      }, 1000);
-    })();
+
+
+
+
+
+
+
+    // (function() {
+    //   const REFRESH_SECONDS = 60;
+    //   const canvas = document.getElementById('myCanvas');
+    //   const ctx = canvas.getContext('2d');
+    //   const codeEl = document.getElementById('manual-code');
+    //   const timerEl = document.getElementById('refresh-timer');
+
+    //   // Generate a random 6-digit code formatted as "XXX XXX"
+    //   function randomCode() {
+    //     const n = Math.floor(100000 + Math.random() * 900000);
+    //     const s = String(n);
+    //     return s.slice(0, 3) + ' ' + s.slice(3);
+    //   }
+
+    //   // Draw a QR-style pattern seeded by the code (looks like the real QR)
+    //   function drawQr(seedStr) {
+    //     const size = canvas.width;          // 296
+    //     const modules = 25;                 // grid resolution
+    //     const quiet = 2;                    // white border margin
+    //     const total = modules + quiet * 2;
+    //     const cell = size / total;
+
+    //     // White background
+    //     ctx.fillStyle = '#ffffff';
+    //     ctx.fillRect(0, 0, size, size);
+    //     ctx.fillStyle = '#000000';
+
+    //     // Seeded PRNG so the QR is deterministic per code
+    //     let seed = 2166136261;
+    //     for (let i = 0; i < seedStr.length; i++) {
+    //       seed ^= seedStr.charCodeAt(i);
+    //       seed = Math.imul(seed, 16777619) >>> 0;
+    //     }
+    //     const rand = () => {
+    //       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    //       return seed / 4294967296;
+    //     };
+
+    //     const px = (c) => Math.round((c + quiet) * cell);
+    //     const py = (r) => Math.round((r + quiet) * cell);
+    //     const dot = (c, r) => ctx.fillRect(px(c), py(r), Math.ceil(cell), Math.ceil(cell));
+
+    //     // 7x7 finder pattern (the squares in the corners)
+    //     function finder(row, col) {
+    //       for (let i = 0; i < 7; i++) {
+    //         for (let j = 0; j < 7; j++) {
+    //           const isBorder = i === 0 || i === 6 || j === 0 || j === 6;
+    //           const isCenter = i >= 2 && i <= 4 && j >= 2 && j <= 4;
+    //           if (isBorder || isCenter) dot(col + j, row + i);
+    //         }
+    //       }
+    //     }
+
+    //     // Skip the finder-pattern zones when scattering random modules
+    //     const isReserved = (r, c) =>
+    //       (r < 8 && c < 8) ||
+    //       (r < 8 && c >= modules - 8) ||
+    //       (r >= modules - 8 && c < 8);
+
+    //     // Random data modules
+    //     for (let r = 0; r < modules; r++) {
+    //       for (let c = 0; c < modules; c++) {
+    //         if (isReserved(r, c)) continue;
+    //         if (rand() < 0.5) dot(c, r);
+    //       }
+    //     }
+
+    //     // Timing patterns (dashed lines between finders, like real QRs)
+    //     for (let i = 8; i < modules - 8; i++) {
+    //       if (i % 2 === 0) { dot(i, 6); dot(6, i); }
+    //     }
+
+    //     // Draw the three corner finder patterns
+    //     finder(0, 0);
+    //     finder(0, modules - 7);
+    //     finder(modules - 7, 0);
+    //   }
+
+    //   let seconds = REFRESH_SECONDS;
+
+    //   function refresh() {
+    //     const code = randomCode();
+    //     codeEl.textContent = code;
+    //     // Seed the QR with code + minute so it changes even if code repeats
+    //     drawQr(code + '-' + Math.floor(Date.now() / 60000));
+    //     seconds = REFRESH_SECONDS;
+    //     timerEl.textContent = 'Refreshes in ' + seconds + 's';
+    //   }
+
+    //   // Initial render + countdown loop
+    //   refresh();
+    //   setInterval(() => {
+    //     seconds--;
+    //     if (seconds <= 0) {
+    //       refresh();
+    //       return;
+    //     }
+    //     timerEl.textContent = 'Refreshes in ' + seconds + 's';
+    //   }, 1000);
+    // })();
 
 
     
