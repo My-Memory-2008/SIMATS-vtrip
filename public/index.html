@@ -114,15 +114,14 @@
 
 
 
-
-    (function() {
+(function() {
   const REFRESH_SECONDS = 60;
   const canvas = document.getElementById('myCanvas');
   const ctx = canvas.getContext('2d');
   const codeEl = document.getElementById('manual-code');
   const timerEl = document.getElementById('refresh-timer');
 
-  // ✅ Load qrcode-generator (real QR encoder)
+  // Load qrcode-generator (real QR encoder)
   function loadQrLib() {
     return new Promise((resolve, reject) => {
       if (window.qrcode) return resolve();
@@ -140,18 +139,38 @@
     return s.slice(0, 3) + ' ' + s.slice(3);
   }
 
-  // ✅ Random UUID (36 chars) — same payload size as the real bus-pass QR.
-  // This forces QR version 3 (29x29 modules) = the big, chunky look of the original.
-  function randomUuid() {
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-      const r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-    });
+  // ✅ Generate a fake JWT-like string of ~187 chars (matches original density)
+  // Original: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXNzSWQiOiIzNjZjZWFkNS1jNjkwLTRmZmEtYjQwMC03ODdlMWIzNmU1MzQiLCJwdCI6IkJVU1BBU1MiLCJuIjoiZDY1NXhkemoiLCJpYXQiOjE3OTgxMjM5MjQsImV4cCI6MTc5ODEyMzk4NH0.Hvj1wUcf3mULGLWnhS2qPgFIFW2Tc9iA9vNsvhdwbdo
+  function randomJwtLikeToken() {
+    const hex = '0123456789abcdef';
+    const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const rand = (len, chars) => {
+      let out = '';
+      for (let i = 0; i < len; i++) out += chars[(Math.random() * chars.length) | 0];
+      return out;
+    };
+    const uuid = () => `${rand(8,hex)}-${rand(4,hex)}-${rand(4,hex)}-${rand(4,hex)}-${rand(12,hex)}`;
+    const code = rand(8, b64);
+    const now = Math.floor(Date.now() / 1000);
+    const exp = now + 60;
+
+    // Build a realistic JWT structure
+    const header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'; // fixed header (same as original)
+    const payload = btoa(JSON.stringify({
+      passId: uuid(),
+      pt: 'BUSPASS',
+      n: code,
+      iat: now,
+      exp: exp
+    })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const signature = rand(43, b64); // ~43 chars like original
+
+    return `${header}.${payload}.${signature}`;
   }
 
   // Draw a real QR onto the canvas
   function drawRealQr(text) {
-    const qr = window.qrcode(0, 'M'); // 0 = auto version → picks v3 for 36 chars
+    const qr = window.qrcode(0, 'M'); // 0 = auto version, M = medium EC
     qr.addData(text);
     qr.make();
 
@@ -186,7 +205,7 @@
     codeEl.textContent = code;
     try {
       await loadQrLib();
-      drawRealQr(randomUuid());
+      drawRealQr(randomJwtLikeToken());
     } catch (e) {
       console.warn('QR lib failed, drawing fallback', e);
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -205,8 +224,6 @@
     timerEl.textContent = 'Refreshes in ' + seconds + 's';
   }, 1000);
 })();
-
-
 
 
     
