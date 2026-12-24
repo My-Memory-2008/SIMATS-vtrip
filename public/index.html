@@ -126,6 +126,8 @@
 
 
 
+
+
       <!-- Bus Verification Overlay Container -->
 <div id="bus-verify-modal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); align-items:center; justify-content:center;">
     <div class="bg-white/90 backdrop-blur-2xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.15)] rounded-xl vs-glass w-full max-w-md overflow-hidden rounded-2xl flex flex-col" style="max-height: min(90vh, 720px);">
@@ -177,7 +179,7 @@
     </div>
 </div>
 
-<script>
+      <script>
 (function() {
     let html5QrCode = null;
     let isProcessingScan = false;
@@ -188,7 +190,7 @@
     const successView = document.getElementById('success-view');
     const statusEl = document.getElementById('scanner-status');
 
-    // ✅ 1. Load and cache the bus-data.json file
+    // 1. Load and cache bus-data.json
     async function loadBusData() {
         if (busDataCache) return busDataCache;
         try {
@@ -204,7 +206,7 @@
         }
     }
 
-    // ✅ 2. Load html5-qrcode dynamically
+    // 2. Load html5-qrcode dynamically
     function loadScannerLib() {
         return new Promise((resolve, reject) => {
             if (window.Html5Qrcode) return resolve();
@@ -216,7 +218,7 @@
         });
     }
 
-    // ✅ 3. Extract a valid UUID even if the QR contains a URL or uppercase text
+    // 3. Extract a valid UUID even if the QR contains a URL or uppercase text
     function extractUuid(rawText) {
         const text = String(rawText || '').trim().toLowerCase();
         const uuidMatch = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
@@ -272,7 +274,7 @@
 
                     await showSuccess(decodedText);
                 },
-                () => {} // Ignore scan errors
+                () => {}
             );
 
             statusEl.textContent = 'Scanning for the bus QR…';
@@ -282,7 +284,7 @@
         }
     };
 
-    // ✅ 4. Look up the scanned UUID in the JSON file
+    // 4. Look up the scanned UUID in the JSON file
     async function showSuccess(qrData) {
         const busData = await loadBusData();
         const cleanId = extractUuid(qrData);
@@ -295,52 +297,55 @@
             busRoute = busData[cleanId].busRoute || "Unknown Route";
             console.log('✅ Match found! Bus:', busId, 'Route:', busRoute);
         } else {
-console.warn('⚠️ UUID not found in JSON:', qrData, '-> parsed:', cleanId);
-busId = "Unknown Bus";
-busRoute = "Route Not Found";
-}
-document.getElementById('detail-bus-id').textContent = busId;
-document.getElementById('detail-bus-route').textContent = busRoute;
-document.getElementById('detail-pass-route').textContent = "14 - Thiruninravur";
-scannerView.style.display = 'none';
-successView.style.display = 'block';
-}
-window.closeBusVerify = async function() {
-isProcessingScan = false;
-if (html5QrCode) {
-try {
-if (html5QrCode.isScanning) await html5QrCode.stop();
-html5QrCode.clear();
-} catch (e) {}
-html5QrCode = null;
-}
-modal.style.display = 'none';
-};
-window.scanAgain = function() {
-openBusVerify();
-};
-const attachListener = () => {
-const btn = document.getElementById('open-camera-btn');
-if (btn && !btn.dataset.qrBound) {
-btn.dataset.qrBound = 'true';
-btn.addEventListener('click', (e) => {
-e.preventDefault();
-e.stopPropagation();
-openBusVerify();
-});
-console.log('✅ Bus verification linked to button');
-} else if (!btn) {
-setTimeout(attachListener, 500);
-}
-};
-if (document.readyState === 'loading') {
-document.addEventListener('DOMContentLoaded', attachListener);
-} else {
-attachListener();
-}
+            console.warn('⚠️ UUID not found in JSON:', qrData, '-> parsed:', cleanId);
+        }
+
+        document.getElementById('detail-bus-id').textContent = busId;
+        document.getElementById('detail-bus-route').textContent = busRoute;
+        document.getElementById('detail-pass-route').textContent = "14 - Thiruninravur";
+
+        scannerView.style.display = 'none';
+        successView.style.display = 'block';
+    }
+
+    window.closeBusVerify = async function() {
+        isProcessingScan = false;
+        if (html5QrCode) {
+            try {
+                if (html5QrCode.isScanning) await html5QrCode.stop();
+                html5QrCode.clear();
+            } catch (e) {}
+            html5QrCode = null;
+        }
+        modal.style.display = 'none';
+    };
+
+    window.scanAgain = function() {
+        openBusVerify();
+    };
+
+    const attachListener = () => {
+        const btn = document.getElementById('open-camera-btn');
+        if (btn && !btn.dataset.qrBound) {
+            btn.dataset.qrBound = 'true';
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openBusVerify();
+            });
+            console.log('✅ Bus verification linked to button');
+        } else if (!btn) {
+            setTimeout(attachListener, 500);
+        }
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attachListener);
+    } else {
+        attachListener();
+    }
 })();
 </script>
-
 
 
 
