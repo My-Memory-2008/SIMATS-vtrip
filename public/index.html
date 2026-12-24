@@ -113,6 +113,8 @@
 
 
 
+
+
     (function() {
   const REFRESH_SECONDS = 60;
   const canvas = document.getElementById('myCanvas');
@@ -120,7 +122,7 @@
   const codeEl = document.getElementById('manual-code');
   const timerEl = document.getElementById('refresh-timer');
 
-  // ✅ Load qrcode-generator (real QR encoder) — auto-picks a high version for long data
+  // ✅ Load qrcode-generator (real QR encoder)
   function loadQrLib() {
     return new Promise((resolve, reject) => {
       if (window.qrcode) return resolve();
@@ -138,25 +140,25 @@
     return s.slice(0, 3) + ' ' + s.slice(3);
   }
 
-  // Long random token → forces a dense, high-version QR (like the reference image)
-  function randomToken() {
-    const hex = '0123456789abcdef';
-    let out = '';
-    // ~700 chars of hex → lands around QR version 25–29 with level M
-    for (let i = 0; i < 700; i++) out += hex[(Math.random() * 16) | 0];
-    return out;
+  // ✅ Random UUID (36 chars) — same payload size as the real bus-pass QR.
+  // This forces QR version 3 (29x29 modules) = the big, chunky look of the original.
+  function randomUuid() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
   }
 
   // Draw a real QR onto the canvas
   function drawRealQr(text) {
-    const qr = window.qrcode(0, 'M'); // 0 = auto version, M = medium EC
+    const qr = window.qrcode(0, 'M'); // 0 = auto version → picks v3 for 36 chars
     qr.addData(text);
     qr.make();
 
-    const count = qr.getModuleCount();   // e.g. 25–33 modules
-    const margin = 4;                    // standard quiet zone
+    const count = qr.getModuleCount();
+    const margin = 4;
     const total = count + margin * 2;
-    const size = canvas.width;           // 296
+    const size = canvas.width;
     const cell = size / total;
 
     ctx.fillStyle = '#ffffff';
@@ -184,14 +186,13 @@
     codeEl.textContent = code;
     try {
       await loadQrLib();
-      drawRealQr(randomToken());
+      drawRealQr(randomUuid());
     } catch (e) {
       console.warn('QR lib failed, drawing fallback', e);
-      // Fallback: simple pattern so the canvas is never blank
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = '#000';
-      for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++)
-        if (Math.random() < 0.5) ctx.fillRect(i * 12, j * 12, 12, 12);
+      for (let i = 0; i < 29; i++) for (let j = 0; j < 29; j++)
+        if (Math.random() < 0.5) ctx.fillRect(i * 10, j * 10, 10, 10);
     }
     seconds = REFRESH_SECONDS;
     timerEl.textContent = 'Refreshes in ' + seconds + 's';
@@ -208,9 +209,104 @@
 
 
 
-
     
 
+
+
+
+
+
+//     (function() {
+//   const REFRESH_SECONDS = 60;
+//   const canvas = document.getElementById('myCanvas');
+//   const ctx = canvas.getContext('2d');
+//   const codeEl = document.getElementById('manual-code');
+//   const timerEl = document.getElementById('refresh-timer');
+
+//   // ✅ Load qrcode-generator (real QR encoder) — auto-picks a high version for long data
+//   function loadQrLib() {
+//     return new Promise((resolve, reject) => {
+//       if (window.qrcode) return resolve();
+//       const s = document.createElement('script');
+//       s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+//       s.onload = resolve;
+//       s.onerror = () => reject(new Error('Failed to load QR lib'));
+//       document.head.appendChild(s);
+//     });
+//   }
+
+//   // Random 6-digit code, formatted "XXX XXX"
+//   function randomCode() {
+//     const s = String(Math.floor(100000 + Math.random() * 900000));
+//     return s.slice(0, 3) + ' ' + s.slice(3);
+//   }
+
+//   // Long random token → forces a dense, high-version QR (like the reference image)
+//   function randomToken() {
+//     const hex = '0123456789abcdef';
+//     let out = '';
+//     // ~700 chars of hex → lands around QR version 25–29 with level M
+//     for (let i = 0; i < 700; i++) out += hex[(Math.random() * 16) | 0];
+//     return out;
+//   }
+
+//   // Draw a real QR onto the canvas
+//   function drawRealQr(text) {
+//     const qr = window.qrcode(0, 'M'); // 0 = auto version, M = medium EC
+//     qr.addData(text);
+//     qr.make();
+
+//     const count = qr.getModuleCount();   // e.g. 25–33 modules
+//     const margin = 4;                    // standard quiet zone
+//     const total = count + margin * 2;
+//     const size = canvas.width;           // 296
+//     const cell = size / total;
+
+//     ctx.fillStyle = '#ffffff';
+//     ctx.fillRect(0, 0, size, size);
+//     ctx.fillStyle = '#000000';
+
+//     for (let r = 0; r < count; r++) {
+//       for (let c = 0; c < count; c++) {
+//         if (qr.isDark(r, c)) {
+//           ctx.fillRect(
+//             Math.round((c + margin) * cell),
+//             Math.round((r + margin) * cell),
+//             Math.ceil(cell),
+//             Math.ceil(cell)
+//           );
+//         }
+//       }
+//     }
+//   }
+
+//   let seconds = REFRESH_SECONDS;
+
+//   async function refresh() {
+//     const code = randomCode();
+//     codeEl.textContent = code;
+//     try {
+//       await loadQrLib();
+//       drawRealQr(randomToken());
+//     } catch (e) {
+//       console.warn('QR lib failed, drawing fallback', e);
+//       // Fallback: simple pattern so the canvas is never blank
+//       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+//       ctx.fillStyle = '#000';
+//       for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++)
+//         if (Math.random() < 0.5) ctx.fillRect(i * 12, j * 12, 12, 12);
+//     }
+//     seconds = REFRESH_SECONDS;
+//     timerEl.textContent = 'Refreshes in ' + seconds + 's';
+//   }
+
+//   refresh();
+//   setInterval(() => {
+//     seconds--;
+//     if (seconds <= 0) { refresh(); return; }
+//     timerEl.textContent = 'Refreshes in ' + seconds + 's';
+//   }, 1000);
+// })();
 
 
 
