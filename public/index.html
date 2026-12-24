@@ -187,7 +187,7 @@
     </div>
 </div>
 
-<script>
+      <script>
 (function() {
     let html5QrCode = null;
     const modal = document.getElementById('bus-verify-modal');
@@ -200,14 +200,15 @@
     async function loadBusData() {
         if (busDataCache) return busDataCache;
         try {
-            // Fetches from the root of your website (e.g., https://your-domain.com/bus-data.json)
+            // Fetches from the root of your website
             const res = await fetch('./bus-data.json'); 
-            if (!res.ok) throw new Error('Failed to load JSON');
+            if (!res.ok) throw new Error('JSON file not found (404)');
             busDataCache = await res.json();
+            console.log('✅ Bus data loaded successfully:', busDataCache);
             return busDataCache;
         } catch (err) {
-            console.error('Error loading bus-data.json:', err);
-            return {};
+            console.error('❌ Error loading bus-data.json:', err);
+            return {}; // Return empty object if it fails
         }
     }
 
@@ -258,20 +259,26 @@
         }
     };
 
-    // ✅ 3. Look up the scanned UUID in the JSON file
+    // ✅ 3. Look up the scanned UUID in the JSON file (NO RAW UUID LEAKS)
     async function showSuccess(qrData) {
         const busData = await loadBusData();
         
+        // Clean up the scanned text (remove accidental spaces/newlines)
+        const cleanId = qrData.trim();
+        
         let busId = "Unknown Bus";
-        let busRoute = "14 - Thiruninravur"; // Default fallback
+        let busRoute = "Route Not Found"; 
 
         // Check if the scanned QR code exists as a key in our JSON file
-        if (busData && busData[qrData]) {
-            busId = busData[qrData].busNumber || qrData;
-            busRoute = busData[qrData].busRoute || "14 - Thiruninravur";
+        if (busData && busData[cleanId]) {
+            busId = busData[cleanId].busNumber || "Unknown Bus";
+            busRoute = busData[cleanId].busRoute || "Unknown Route";
+            console.log('✅ Match found! Bus:', busId, 'Route:', busRoute);
         } else {
             // Fallback if UUID is not in the JSON file yet
-            busId = qrData ? qrData.substring(0, 8).toUpperCase() + "..." : "Unknown Bus";
+            console.warn('⚠️ UUID not found in JSON:', cleanId);
+            busId = "Unknown Bus";
+            busRoute = "Route Not Found";
         }
 
         // Update the UI
@@ -319,8 +326,6 @@
     }
 })();
 </script>
-
-
 
 
 
