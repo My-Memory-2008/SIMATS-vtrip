@@ -185,31 +185,25 @@
 <script>
 (function() {
     let html5QrCode = null;
-    let isProcessingScan = false;
-    let busDataCache = null;
-
     const modal = document.getElementById('bus-verify-modal');
     const scannerView = document.getElementById('scanner-view');
     const successView = document.getElementById('success-view');
     const statusEl = document.getElementById('scanner-status');
 
-    // 1. Load and cache bus-data.json
-    async function loadBusData() {
-        if (busDataCache) return busDataCache;
-        try {
-            const res = await fetch('./bus-data.json?t=' + Date.now());
-            if (!res.ok) throw new Error('JSON file not found (404)');
-            busDataCache = await res.json();
-            console.log('✅ Bus data loaded successfully:', busDataCache);
-            return busDataCache;
-        } catch (err) {
-            console.error('❌ Error loading bus-data.json:', err);
-            statusEl.textContent = '⚠️ Could not load bus database.';
-            return {};
+    // ✅ Bus data embedded directly in the script (add more buses here)
+    const BUS_DATABASE = {
+        "cde7ed93-b8f1-4c42-916e-458a645eccac": {
+            "busNumber": "TN87A1204",
+            "busRoute": "14 - Thiruninravur"
+        },
+        "add-another-uuid-here": {
+            "busNumber": "TN87A1205",
+            "busRoute": "14E - Thiruninravur-2"
         }
-    }
+        // Add more buses as needed
+    };
 
-    // 2. Load html5-qrcode dynamically — FIXED URL
+    // ✅ Load html5-qrcode dynamically
     function loadScannerLib() {
         return new Promise((resolve, reject) => {
             if (window.Html5Qrcode) return resolve();
@@ -221,63 +215,32 @@
         });
     }
 
-    // 3. Extract a valid UUID even if the QR contains a URL or uppercase text
-    function extractUuid(rawText) {
-        const text = String(rawText || '').trim().toLowerCase();
-        const uuidMatch = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
-        return uuidMatch ? uuidMatch[0] : text;
-    }
-
     window.openBusVerify = async function() {
-        isProcessingScan = false;
-        modal.style.display = 'flex';
-        scannerView.style.display = 'block';
-        successView.style.display = 'none';
-        statusEl.textContent = 'Loading scanner...';
-
-        const dataPromise = loadBusData();
-
         try {
+            modal.style.display = 'flex';
+            scannerView.style.display = 'block';
+            successView.style.display = 'none';
+            statusEl.textContent = 'Loading scanner...';
+
             await loadScannerLib();
-            await dataPromise;
 
             if (html5QrCode) {
-                try {
-                    if (html5QrCode.isScanning) await html5QrCode.stop();
-                    html5QrCode.clear();
-                } catch (e) {}
+                try { await html5QrCode.stop(); } catch(e){}
+                html5QrCode.clear();
             }
 
-            html5QrCode = new Html5Qrcode("bus-qr-reader", {
-                formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-                verbose: false
-            });
+            html5QrCode = new Html5Qrcode("bus-qr-reader");
 
             await html5QrCode.start(
                 { facingMode: "environment" },
-                {
-                    fps: 10,
-                    qrbox: function(viewfinderWidth, viewfinderHeight) {
-                        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-                        const size = Math.max(180, Math.floor(minEdge * 0.7));
-                        return { width: size, height: size };
-                    }
-                },
-                async (decodedText) => {
-                    if (isProcessingScan) return;
-                    isProcessingScan = true;
+                { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+                (decodedText) => {
                     statusEl.textContent = '✅ QR Code Detected! Looking up bus...';
-
-                    try {
-                        await html5QrCode.stop();
-                        html5QrCode.clear();
-                    } catch (err) {
-                        console.error(err);
-                    }
-
-                    await showSuccess(decodedText);
+                    html5QrCode.stop().then(() => {
+                        showSuccess(decodedText);
+                    }).catch(err => console.error(err));
                 },
-                () => {}
+                (errorMessage) => {} // Ignore scan errors
             );
 
             statusEl.textContent = 'Scanning for the bus QR…';
@@ -287,22 +250,27 @@
         }
     };
 
-    // 4. Look up the scanned UUID in the JSON file
-    async function showSuccess(qrData) {
-        const busData = await loadBusData();
-        const cleanId = extractUuid(qrData);
-
+    // ✅ Look up the scanned UUID in the embedded database
+    function showSuccess(qrData) {
+        // Clean up the scanned text (remove accidental spaces/newlines)
+        const cleanId = String(qrData || '').trim().toLowerCase();
+        
         let busId = "Unknown Bus";
         let busRoute = "Route Not Found";
 
-        if (busData && busData[cleanId]) {
-            busId = busData[cleanId].busNumber || "Unknown Bus";
-            busRoute = busData[cleanId].busRoute || "Unknown Route";
+        // Check if the scanned QR code exists in our database
+        if (BUS_DATABASE[cleanId]) {
+            busId = BUS_DATABASE[cleanId].busNumber || "Unknown Bus";
+            busRoute = BUS_DATABASE[cleanId].busRoute || "Unknown Route";
             console.log('✅ Match found! Bus:', busId, 'Route:', busRoute);
         } else {
-            console.warn('⚠️ UUID not found in JSON:', qrData, '-> parsed:', cleanId);
+            // Fallback if UUID is not in the database
+            console.warn('⚠️ UUID not found in database:', cleanId);
+            busId = "Unknown Bus";
+            busRoute = "Route Not Found";
         }
 
+        // Update the UI
         document.getElementById('detail-bus-id').textContent = busId;
         document.getElementById('detail-bus-route').textContent = busRoute;
         document.getElementById('detail-pass-route').textContent = "14 - Thiruninravur";
@@ -312,32 +280,30 @@
     }
 
     window.closeBusVerify = async function() {
-        isProcessingScan = false;
         if (html5QrCode) {
-            try {
-                if (html5QrCode.isScanning) await html5QrCode.stop();
-                html5QrCode.clear();
-            } catch (e) {}
+            try { await html5QrCode.stop(); } catch (e){}
+            html5QrCode.clear();
             html5QrCode = null;
         }
         modal.style.display = 'none';
     };
 
     window.scanAgain = function() {
+        successView.style.display = 'none';
+        scannerView.style.display = 'block';
         openBusVerify();
     };
 
     const attachListener = () => {
         const btn = document.getElementById('open-camera-btn');
-        if (btn && !btn.dataset.qrBound) {
-            btn.dataset.qrBound = 'true';
+        if (btn) {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 openBusVerify();
             });
             console.log('✅ Bus verification linked to button');
-        } else if (!btn) {
+        } else {
             setTimeout(attachListener, 500);
         }
     };
